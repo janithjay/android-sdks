@@ -49,6 +49,11 @@ internal class HttpClient(
         headers: Map<String, String> = emptyMap(),
     ): T = request("PUT", path, body, requiresAuth, headers)
 
+    suspend inline fun <reified T : Any> delete(
+        path: String,
+        requiresAuth: Boolean = true,
+    ): T = request("DELETE", path, null, requiresAuth)
+
     suspend inline fun <reified T : Any> request(
         method: String,
         path: String,
@@ -120,6 +125,14 @@ internal class HttpClient(
 
                 401 -> {
                     throw IAMException(ThunderIDErrorCode.AUTHENTICATION_FAILED, "Unauthorized")
+                }
+
+                403 -> {
+                    throw IAMException(ThunderIDErrorCode.FORBIDDEN, "Forbidden")
+                }
+
+                404 -> {
+                    throw IAMException(ThunderIDErrorCode.NOT_FOUND, "Not found")
                 }
 
                 409 -> {
