@@ -3,6 +3,7 @@
 
 package dev.thunderid.compose.components.presentation.user
 
+import dev.thunderid.android.AttributeDisplay
 import dev.thunderid.android.AttributeSchema
 import dev.thunderid.android.User
 import dev.thunderid.android.UserProfile
@@ -62,12 +63,40 @@ class UserProfileTest {
 
     @Test
     fun `buildProfileFields marks a field readonly from the fixed readonly-list regardless of schema`() {
-        val schema = mapOf("sub" to AttributeSchema(mutability = "READ_WRITE"))
-        val profile = UserProfile(id = "u1", attributes = mapOf("sub" to "u1"))
+        val schema = mapOf("username" to AttributeSchema(mutability = "READ_WRITE"))
+        val profile = UserProfile(id = "u1", attributes = mapOf("username" to "maya"))
 
         val fields = buildProfileFields(schema, profile)
 
         assertTrue(fields[0].isReadonly)
+    }
+
+    @Test
+    fun `buildProfileFields hides the subject identifier`() {
+        val schema = mapOf("sub" to AttributeSchema(displayName = "Subject"), "email" to AttributeSchema())
+        val profile = UserProfile(id = "u1", attributes = mapOf("sub" to "u1", "email" to "a@example.com"))
+
+        val fields = buildProfileFields(schema, profile)
+
+        assertEquals(listOf("email"), fields.map { it.name })
+    }
+
+    @Test
+    fun `buildProfileFields follows the user type's display order, then the name`() {
+        val schema =
+            mapOf(
+                "email" to AttributeSchema(display = AttributeDisplay(order = 1)),
+                "family_name" to AttributeSchema(display = AttributeDisplay(order = 3)),
+                "given_name" to AttributeSchema(display = AttributeDisplay(order = 2)),
+                "nickname" to AttributeSchema(),
+                "age" to AttributeSchema(),
+                "username" to AttributeSchema(display = AttributeDisplay(order = 0)),
+            )
+        val profile = UserProfile(id = "u1", attributes = emptyMap())
+
+        val fields = buildProfileFields(schema, profile)
+
+        assertEquals(listOf("username", "email", "given_name", "family_name", "age", "nickname"), fields.map { it.name })
     }
 
     @Test

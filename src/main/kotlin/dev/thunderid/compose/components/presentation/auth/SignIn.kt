@@ -71,6 +71,7 @@ import dev.thunderid.compose.components.exposeTestTagsAsResourceIds
 import dev.thunderid.compose.i18n.FlowTemplateResolver
 import dev.thunderid.compose.i18n.ThunderIDI18n
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -704,12 +705,26 @@ fun BaseSignIn(
         try {
             val request = EmbeddedFlowRequestConfig(applicationId, FlowType.AUTHENTICATION)
             val payload = EmbeddedSignInPayload(actionId = "__initiate__")
+            // The step's text is `{{ t(...) }}` templates that the flow metadata resolves. It is fetched while the
+            // flow starts and in place before the step renders, so the form never shows the raw templates.
+            val meta =
+                async {
+                    try {
+                        thunderState.client.getFlowMeta(applicationId, thunderState.i18n.activeLocale)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("SignInFlow", "Flow meta fetch failed (${diagnosticLabel(e)})")
+                        null
+                    }
+                }
             val response = thunderState.client.signIn(payload = payload, request = request)
             android.util.Log.d(
                 "SignInFlow",
                 "Flow initiated: status=${response.flowStatus} " +
                     "inputs=${response.data?.inputs?.size ?: 0} actions=${response.data?.actions?.size ?: 0}",
             )
+            meta.await()?.let { signInState.templateResolver = FlowTemplateResolver(it) }
             handleSignInResponse(
                 response,
                 null,
@@ -721,12 +736,8 @@ fun BaseSignIn(
                 onComplete,
                 onError,
             )
-            try {
-                val metaMap = thunderState.client.getFlowMeta(applicationId, thunderState.i18n.activeLocale)
-                signInState.templateResolver = FlowTemplateResolver(metaMap)
-            } catch (e: Exception) {
-                android.util.Log.w("SignInFlow", "Flow meta fetch failed (${diagnosticLabel(e)})")
-            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("SignInFlow", "Sign-in initiation failed (${diagnosticLabel(e)})")
             signInState.error = e.message

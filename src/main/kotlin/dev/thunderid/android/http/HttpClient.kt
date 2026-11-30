@@ -45,6 +45,26 @@ internal class HttpClient(
         headers: Map<String, String> = emptyMap(),
     ): T = request("POST", path, body, requiresAuth, headers)
 
+    /**
+     * Posts [body] as an HTML form, as the OAuth 2.0 token endpoint requires (RFC 6749, section 3.2): it does not
+     * read a JSON body.
+     */
+    suspend inline fun <reified T : Any> postForm(
+        path: String,
+        body: Map<String, Any>,
+    ): T {
+        val urlString = baseUrl + path
+        if (!urlString.startsWith("https://")) {
+            throw IAMException(ThunderIDErrorCode.INVALID_CONFIGURATION, "baseUrl must use HTTPS")
+        }
+        val form =
+            body.entries.joinToString("&") { (key, value) ->
+                "${java.net.URLEncoder.encode(key, "UTF-8")}=${java.net.URLEncoder.encode(value.toString(), "UTF-8")}"
+            }
+        val headers = mapOf("Content-Type" to "application/x-www-form-urlencoded")
+        return parseResponse(execute("POST", urlString, form, false, headers, null))
+    }
+
     suspend inline fun <reified T : Any> put(
         path: String,
         body: Map<String, Any>,

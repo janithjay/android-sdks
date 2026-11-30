@@ -70,6 +70,7 @@ data class UserProfile(
 data class AttributeSchema(
     val credential: Boolean? = null,
     val description: String? = null,
+    val display: AttributeDisplay? = null,
     val displayName: String? = null,
     val mutability: String? = null,
     val readOnly: Boolean? = null,
@@ -78,6 +79,11 @@ data class AttributeSchema(
     val subAttributes: List<AttributeSchema>? = null,
     val type: String? = null,
     val unique: Boolean? = null,
+)
+
+/** How an attribute is presented: [order] is its place among the user type's attributes, set in the Console. */
+data class AttributeDisplay(
+    val order: Int? = null,
 )
 
 data class UsersMeMetaResponse(
@@ -124,6 +130,32 @@ data class SSOSessionListResponse(
     val startIndex: Int = 0,
     val count: Int = 0,
     val sessions: List<SSOSession> = emptyList(),
+)
+
+/** One of the signed-in user's passkeys. */
+data class Passkey(
+    /** The base64url-encoded credential ID. */
+    val id: String,
+    /** The name the user gave it, if any. The server sets no default. */
+    val name: String? = null,
+)
+
+/** The signed-in user's passkeys, returned by `GET /users/me/passkeys`. */
+data class PasskeyListResponse(
+    val passkeys: List<Passkey> = emptyList(),
+    /**
+     * The relying party the passkeys belong to, taken by the server from the sign-in flow of the
+     * application the token was issued to. Null when that flow has no passkey step.
+     */
+    val relyingPartyId: String? = null,
+)
+
+/** The start of adding a passkey, returned by `POST /users/me/passkeys/register/start`. */
+data class PasskeyRegistrationStart(
+    /** The WebAuthn creation options, kept as the server sent them for the platform's passkey API. */
+    val publicKeyCredentialCreationOptions: com.google.gson.JsonObject,
+    /** The token that finishes this registration. */
+    val sessionToken: String,
 )
 
 data class TokenResponse(

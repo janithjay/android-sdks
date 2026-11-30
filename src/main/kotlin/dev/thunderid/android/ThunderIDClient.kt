@@ -163,7 +163,7 @@ class ThunderIDClient {
                 "redirect_uri" to (cfg.afterSignInUrl ?: ""),
                 "code_verifier" to verifier,
             )
-        val tokenResponse: TokenResponse = httpClient!!.post("/oauth2/token", body, requiresAuth = false)
+        val tokenResponse: TokenResponse = httpClient!!.postForm("/oauth2/token", body)
         tokenResponse.idToken?.let { tokenValidator?.validate(it, null) }
         tokenStore!!.save(tokenResponse)
         return getUser()
@@ -243,7 +243,7 @@ class ThunderIDClient {
         (this.config?.clientId ?: this.config?.applicationId)?.takeIf { it.isNotEmpty() }?.let { body["client_id"] = it }
         config.requestedTokenType?.let { body["requested_token_type"] = it }
         config.audience?.let { body["audience"] = it }
-        val response: TokenResponse = httpClient!!.post("/oauth2/token", body, requiresAuth = false)
+        val response: TokenResponse = httpClient!!.postForm("/oauth2/token", body)
         tokenStore!!.save(response)
         return response
     }
@@ -337,6 +337,74 @@ class ThunderIDClient {
         httpClient!!.delete<Unit>(if (exceptCurrent) "$SESSIONS_PATH?exceptCurrent=true" else SESSIONS_PATH)
     }
 
+    // MARK: - Passkeys
+
+    /**
+     * Lists the signed-in user's passkeys via `GET /users/me/passkeys`, with the relying party they
+     * belong to for this application.
+     */
+    suspend fun getUserPasskeys(): PasskeyListResponse {
+        requireInitialized()
+        return httpClient!!.send("GET", passkeysUrl(), fetcher = passkeysFetcher())
+    }
+
+    /**
+     * Starts adding a passkey via `POST /users/me/passkeys/register/start`. The server picks the
+     * relying party from this application's sign-in flow; the SDK never sends one.
+     */
+    suspend fun startUserPasskeyRegistration(): PasskeyRegistrationStart {
+        requireInitialized()
+        return httpClient!!.send("POST", passkeysUrl("/register/start"), "{}", passkeysFetcher())
+    }
+
+    /**
+     * Saves the passkey the platform created via `POST /users/me/passkeys/register/finish`. [credential]
+     * is what [dev.thunderid.android.auth.PasskeyClient.register] returned. [name] is trimmed, and
+     * left out when empty; a name the server finds too long is refused, never shortened.
+     */
+    suspend fun finishUserPasskeyRegistration(
+        credential: Map<String, String>,
+        sessionToken: String,
+        name: String? = null,
+    ): Passkey {
+        requireInitialized()
+        val body =
+            com.google.gson.JsonObject().apply {
+                add(
+                    "publicKeyCredential",
+                    com.google.gson.JsonObject().apply {
+                        addProperty("id", credential["credentialId"])
+                        addProperty("type", "public-key")
+                        add(
+                            "response",
+                            com.google.gson.JsonObject().apply {
+                                addProperty("clientDataJSON", credential["clientDataJSON"])
+                                addProperty("attestationObject", credential["attestationObject"])
+                            },
+                        )
+                    },
+                )
+                addProperty("sessionToken", sessionToken)
+                name?.trim()?.takeIf { it.isNotEmpty() }?.let { addProperty("name", it) }
+            }
+        return httpClient!!.send("POST", passkeysUrl("/register/finish"), body.toString(), passkeysFetcher())
+    }
+
+    /** Removes one of the signed-in user's passkeys via `DELETE /users/me/passkeys/{id}`. */
+    suspend fun deleteUserPasskey(passkeyId: String) {
+        requireInitialized()
+        if (passkeyId.isBlank()) throw IAMException(ThunderIDErrorCode.INVALID_INPUT, "passkeyId is required")
+        val id = URLEncoder.encode(passkeyId, Charsets.UTF_8.name()).replace("+", "%20")
+        httpClient!!.send<Unit>("DELETE", passkeysUrl("/$id"), fetcher = passkeysFetcher())
+    }
+
+    private fun passkeysFetcher(): ThunderIDFetcher? = requireConfig().http.fetcher
+
+    private fun passkeysUrl(suffix: String = ""): String {
+        val cfg = requireConfig()
+        return (cfg.endpoints.usersMePasskeys ?: "${cfg.baseUrl}$PASSKEYS_PATH").trimEnd('/') + suffix
+    }
+
     // MARK: - Flow Meta
 
     suspend fun getFlowMeta(
@@ -386,14 +454,31 @@ class ThunderIDClient {
         return cfg.attestationTokenProvider?.invoke()
     }
 
-    private fun establishSessionIfNeeded(response: EmbeddedFlowResponse) {
+    private suspend fun establishSessionIfNeeded(response: EmbeddedFlowResponse) {
         val assertion = response.assertion
         if (response.flowStatus != FlowStatus.COMPLETE || assertion.isNullOrEmpty()) {
             return
         }
-        tokenStore!!.save(TokenResponse(accessToken = assertion, tokenType = "Bearer"))
+        // The flow's assertion is not an access token: the server accepts only tokens from its token endpoint. With a
+        // client ID, the assertion is exchanged there (RFC 8693) for the access, ID and refresh tokens the session uses.
+        val clientId = config?.clientId?.takeIf { it.isNotEmpty() }
+        val tokens =
+            if (clientId != null) {
+                val body =
+                    mutableMapOf<String, Any>(
+                        "grant_type" to "urn:ietf:params:oauth:grant-type:token-exchange",
+                        "subject_token" to assertion,
+                        "subject_token_type" to JWT_TOKEN_TYPE,
+                        "client_id" to clientId,
+                    )
+                // No scope: the tokens take the assertion's own, and asking for others is refused (invalid_scope).
+                httpClient!!.postForm<TokenResponse>("/oauth2/token", body)
+            } else {
+                TokenResponse(accessToken = assertion, tokenType = "Bearer")
+            }
+        tokenStore!!.save(tokens)
         try {
-            val claims = decodeJwtToken(assertion)
+            val claims = decodeJwtToken(tokens.idToken ?: assertion)
             currentUser = User(claims.filterValues { it != null }.mapValues { it.value as Any })
         } catch (_: Exception) {
             // assertion is stored; user info will be fetched via getUser() on next access
@@ -402,6 +487,8 @@ class ThunderIDClient {
 
     internal companion object {
         const val SESSIONS_PATH = "/users/me/sessions"
+        const val PASSKEYS_PATH = "/users/me/passkeys"
+        const val JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
 
         /** The session list path, with only the paging values the caller set. */
         fun sessionsPath(

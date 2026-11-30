@@ -31,7 +31,7 @@ fun interface ThunderIDFetcher {
 /**
  * HTTP options.
  *
- * @property fetcher Transport for the management operations. Applies to management operations only.
+ * @property fetcher Transport for the management and passkey operations. Applies to those operations only.
  * Defaults to the SDK's built-in HTTP transport. A fetcher passed to an individual call takes precedence
  * over this one.
  */
@@ -48,4 +48,6 @@ data class ThunderIDEndpoints(
     val agents: String? = null,
     val applications: String? = null,
     val users: String? = null,
+    /** The signed-in user's passkeys, `{baseUrl}/users/me/passkeys` by default. */
+    val usersMePasskeys: String? = null,
 )
