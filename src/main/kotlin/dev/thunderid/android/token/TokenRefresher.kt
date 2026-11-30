@@ -44,7 +44,7 @@ internal class TokenRefresher(
                     "refresh_token" to refreshToken,
                     "client_id" to clientId,
                 )
-            val response: TokenResponse = httpClient.post("/oauth2/token", body, requiresAuth = false)
+            val response: TokenResponse = httpClient.postForm("/oauth2/token", body)
             tokenStore.save(response)
             response
         }

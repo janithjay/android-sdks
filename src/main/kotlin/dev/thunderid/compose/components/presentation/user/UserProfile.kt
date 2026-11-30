@@ -64,6 +64,9 @@ import kotlinx.coroutines.launch
 // Attribute names that are always readonly regardless of schema mutability (data contract).
 private val readonlyFields = setOf("attributes", "id", "isReadOnly", "ouId", "username", "sub")
 
+// Attribute names that identify the user to the system rather than describe them, so a profile never shows them.
+private val hiddenFields = setOf("sub")
+
 // Default logical-name -> attribute-path fallback mappings.
 private val defaultAttributeMappings: Map<String, List<String>> =
     mapOf(
@@ -90,15 +93,16 @@ data class ProfileField(
 
 /**
  * Builds the ordered, filtered list of fields to render from the schema and current profile
- * attributes. Every non-credential schema attribute is shown by default.
+ * attributes. Every non-credential schema attribute is shown, except the system's own identifiers,
+ * in the order the user type gives them; attributes without an order follow, by name.
  */
 internal fun buildProfileFields(
     schema: Map<String, AttributeSchema>,
     profile: UserProfile,
 ): List<ProfileField> =
     schema.entries
-        .filter { (_, attr) -> attr.credential != true }
-        .sortedBy { it.key }
+        .filter { (name, attr) -> attr.credential != true && name !in hiddenFields }
+        .sortedWith(compareBy({ it.value.display?.order ?: Int.MAX_VALUE }, { it.key }))
         .map { (name, attr) ->
             val rawValue = profile.attributes[name]
             ProfileField(

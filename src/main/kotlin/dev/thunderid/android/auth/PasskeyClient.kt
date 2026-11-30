@@ -14,8 +14,10 @@ import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.CreateCredentialUnsupportedException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.gson.JsonParser
 import dev.thunderid.android.IAMException
@@ -122,6 +124,10 @@ private fun Throwable.toIAMException(): IAMException =
     when (this) {
         is GetCredentialCancellationException, is CreateCredentialCancellationException -> {
             IAMException(ThunderIDErrorCode.PASSKEY_CANCELLED, "Passkey ceremony was cancelled by the user", this)
+        }
+
+        is GetCredentialUnsupportedException, is CreateCredentialUnsupportedException -> {
+            IAMException(ThunderIDErrorCode.PASSKEY_NOT_SUPPORTED, "This device does not support passkeys", this)
         }
 
         is NoCredentialException -> {
